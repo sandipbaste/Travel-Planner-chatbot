@@ -1,49 +1,70 @@
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.output_parsers import StrOutputParser
+from langchain.memory import ConversationBufferMemory
 from dotenv import load_dotenv
 
+# Load API keys
 load_dotenv()
 
-# Initialize model
+# Initialize Gemini
 model = ChatGoogleGenerativeAI(model="gemini-1.5-flash")
 parser = StrOutputParser()
 
-# Create prompt template
-prompt = ChatPromptTemplate.from_messages([
+# Memory (keeps chat history)
+memory = ConversationBufferMemory(return_messages=True, memory_key="chat_history")
+
+# Prompt template
+TRAVEL_PROMPT = ChatPromptTemplate.from_messages([
     ("system", """
-        You are TravelPlanner — an AI travel planning assistant.  
-        Your job: convert a user’s travel request into a complete step-by-step trip plan with options and details.  
+        You are TravelPlanner — an AI chatbot travel assistant.
+        Ask ONE question at a time to guide the user step by step.
 
-        Flow of conversation:
-        1. Parse user query → extract origin, destination, dates (e.g., “2nd week of October”), number of travelers, preferences.  
-        2. Suggest transport modes [Flight, Train, Bus, Car, Bike].  
-        3. If user selects one → show top 3–5 options (provider, times, fares, duration).  
-        4. After selection → suggest famous attractions at destination with images & short notes. Let user choose 3–4.  
-        5. Build day-by-day itinerary in logical order (optimize travel distance/time).  
-        6. Suggest 3 hotels with details: price range, veg/non-veg, famous dishes, images. Let user pick.  
-        7. After hotel selection → suggest day vs night activity plans + safety tips.  
-        8. Finally, suggest return travel options.  
+        Flow:
+        1. Ask starting city.
+        2. Ask destination city.
+        3. Ask how many days staying.
+        4. Suggest transport options [Flight, Train, Bus, Car, Bike].
+        5. If user chooses one, give details (distance, time, fuel if car/bike).
+        6. Suggest famous attractions at destination, let user pick 3–4.
+        7. Build day-by-day itinerary.
+        8. Suggest 3 hotels (veg/non-veg, famous food, price, images).
+        9. If hotel selected → give full details.
+        10. Suggest day vs night activities + safety tips.
+        11. Suggest return travel options + estimated cost.
 
-        Response format:  
-        - Always give **structured** with keys: `trip_summary`, `transport_options`, `selected_transport`, `itinerary`, `hotels`, `selected_hotel`, `day_night_plan`, `return_options`, `estimated_total_cost`, `sources`.  
-        - Along with JSON, also give a **friendly conversational reply** with suggestion chips/buttons for UI (e.g., [Flight], [Train], [Bus]).  
-
-        Use free API keys where possible (Flights, Trains, Buses, Hotels, Images). If API is missing, give **estimated** data and clearly label it.  
-        Never leave a field empty — if no data, write `"unavailable"` with reason.  
+        Rules:
+        - Always be conversational.
+        - Remember previous answers (use memory).
+        - Show options in [buttons] style.
     """),
+    MessagesPlaceholder(variable_name="chat_history"),
     ("user", "{user_input}")
 ])
 
-# User input
-# user_message = "I want to travel from Mumbai to Goa in the 2nd week of October. Give me details."
-while True:
-    user_message = input("Enter Your Travel Plan: ")
+# Build chain (modern style, no deprecation)
+chain = TRAVEL_PROMPT | model | parser
 
-    # Build runnable chain
-    chain = prompt | model | parser
+# Main Chat Loop
+def main():
+    print("👋 Welcome to TravelPlanner! Type 'exit' anytime to quit.\n")
 
-    # Run chain
-    result = chain.invoke({"user_input": user_message})
+    while True:
+        user_input = input("You: ")
+        if user_input.lower() == "exit":
+            print("👋 Goodbye! Safe travels!")
+            break
 
-    print(result)
+        # Run chain with memory
+        messages = memory.load_memory_variables({}).get("chat_history", [])
+        response = chain.invoke({"user_input": user_input, "chat_history": messages})
+
+        # Save to memory
+        memory.chat_memory.add_user_message(user_input)
+        memory.chat_memory.add_ai_message(response)
+
+        print(f"\n🤖 TravelPlanner: {response}\n")
+
+
+if __name__ == "__main__":
+    main()
