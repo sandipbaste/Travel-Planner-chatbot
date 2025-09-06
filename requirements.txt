@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+requests
+python-dotenv
+
+# LangChain core
+langchain
+langchain-core
+
+# LangChain + Google Gemini
+langchain-google-genai
+google-generativeai
+
